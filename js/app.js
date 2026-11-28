@@ -655,6 +655,9 @@
     voiceOptOut = false;
     voiceLockCut = false;
     startVoiceAuto(); // voice chat is on by default in online rooms
+    // The broadcast channel is watched for everyone in the room,
+    // whether or not they join the voice call.
+    if (window.AzulVoice) window.AzulVoice.watchBroadcast(code, playerIdx, myName);
   }
 
   function resetLiveState() {
@@ -667,6 +670,7 @@
   function leaveRoomWatch() {
     resetLiveState();
     voiceLockCut = false;
+    if (window.AzulVoice) window.AzulVoice.unwatchBroadcast();
     if (window.AzulVoice) window.AzulVoice.leave();
     dismissRoundOverlay();
     stopCelebration();
@@ -1776,8 +1780,9 @@
     if (!V || !session || session.mode !== 'online') return;
     if (voiceOptOut || voiceLockCut) return;
     var snap = V.snapshot();
-    if (!snap.active && !snap.joining) return;
+    if (!snap.active && !snap.joining && !snap.bcWatching && !snap.broadcasting) return;
     V.leave();
+    if (V.cutBroadcast) V.cutBroadcast(); // broadcast follows the same privacy rule
     voiceLockCut = true;
     alog('Voice chat disconnected: screen off / app hidden — manual reconnect required (privacy).');
     renderVoice();
@@ -1794,6 +1799,7 @@
   var ICON_SPK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor" stroke="none"></path><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5"></path><path d="M18 7a7 7 0 0 1 0 10"></path></svg>';
   var ICON_SPK_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor" stroke="none"></path><line x1="16" y1="9.5" x2="21.5" y2="15"></line><line x1="21.5" y1="9.5" x2="16" y2="15"></line></svg>';
   var ICON_CALL = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"></path></svg>';
+  var ICON_BCAST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor" stroke="none"></path><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5"></path><path d="M18.5 6.5a8.5 8.5 0 0 1 0 11"></path><path d="M21 4a12.5 12.5 0 0 1 0 16"></path></svg>';
   var ICON_HANGUP = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><g transform="rotate(135 12 12)"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"></path></g></svg>';
 
   function renderVoice() {
@@ -1817,11 +1823,19 @@
           : '· Off';
       }
       if (members) {
+        // A live broadcast gets a banner chip ahead of the member
+        // chips, so everyone can see who is talking to the whole room.
+        var bcChips = '';
+        var bcLive = snap.bcLive || {};
+        Object.keys(bcLive).forEach(function (k) {
+          if (parseInt(k, 10) === snap.myIdx) return;
+          bcChips += '<span class="voice-chip bc-live">🔊 ' + esc(bcLive[k]) + ' is broadcasting</span>';
+        });
         // Every player's name carries two icons: mic (are they talking
         // or not) and speaker (are they listening or not). On my own
         // chip they are working buttons; on other players they show
         // that player's synced state.
-        members.innerHTML = snap.members.length ? snap.members.map(function (m) {
+        members.innerHTML = bcChips + (snap.members.length ? snap.members.map(function (m) {
           var micOff = !m.mic || m.muted;
           var spkOff = m.speaker === false;
           var micHtml, spkHtml;
@@ -1846,7 +1860,7 @@
             (!m.mic ? '<span class="voice-chip-note">Mic blocked</span>' : '') +
             (!m.me && snap.active && m.mic && !m.connected ? '<span class="voice-chip-note">Connecting…</span>' : '') +
             '</span>';
-        }).join('') : '<span class="voice-none">No one in voice yet</span>';
+        }).join('') : (bcChips ? '' : '<span class="voice-none">No one in voice yet</span>'));
       }
       if (controls) {
         // WhatsApp-style call bar: one Enable button while voice is
@@ -1878,6 +1892,12 @@
             '<button type="button" class="vbtn vbtn-leave btn-voice-leave" aria-label="Leave voice chat" title="Leave voice">' +
             ICON_HANGUP + '</button>';
         }
+        // Hold-to-talk broadcast: available in every voice state —
+        // broadcasting reaches all players, in the call or not.
+        controls.innerHTML += '<button type="button" class="vbtn vbtn-broadcast btn-broadcast' +
+          (snap.broadcasting ? ' on' : '') +
+          '" aria-label="Hold to broadcast your voice to all players" title="Hold to broadcast — everyone in the room hears you, even players not in the voice call">' +
+          ICON_BCAST + '<span>' + (snap.broadcasting ? 'Broadcasting…' : 'Hold to Broadcast') + '</span></button>';
       }
     });
   }
@@ -1944,6 +1964,22 @@
         renderVoice();
       }
     });
+    // Broadcast is hold-to-talk: pressing and holding the button
+    // starts the broadcast, releasing it (anywhere) stops it at once.
+    document.addEventListener('pointerdown', function (ev) {
+      if (!ev.target.closest || !ev.target.closest('.btn-broadcast')) return;
+      var V = window.AzulVoice;
+      if (!V || !session || session.mode !== 'online') return;
+      ev.preventDefault();
+      V.startBroadcast()
+        .catch(function (err) { toast(err.message || 'Broadcast unavailable', true); });
+    });
+    var endBroadcast = function () {
+      var V = window.AzulVoice;
+      if (V) V.stopBroadcast();
+    };
+    document.addEventListener('pointerup', endBroadcast);
+    document.addEventListener('pointercancel', endBroadcast);
   }
 
   // ------------------------------------------------------ round-end pause --

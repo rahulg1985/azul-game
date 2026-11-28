@@ -787,6 +787,19 @@ input[type="text"]:focus { outline: 2px solid var(--accent-2); border-color: tra
 }
 .vbtn-enable svg { width: 21px; height: 21px; }
 .vbtn:disabled { opacity: .5; cursor: default; }
+/* Hold-to-talk broadcast: a pill like Enable — purple while idle, red
+   and pulsing while held. touch-action:none so a hold never scrolls. */
+.vbtn-broadcast {
+  width: auto; height: 46px; border-radius: 999px; padding: 0 16px;
+  gap: 8px; background: #7c4dff; border-color: #7c4dff; color: #fff;
+  font-weight: 700; font-size: .9rem; font-family: inherit;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.vbtn-broadcast svg { width: 21px; height: 21px; }
+.vbtn-broadcast span { white-space: nowrap; }
+.vbtn-broadcast.on { background: #d93025; border-color: #d93025; animation: bc-pulse 1s ease-in-out infinite; }
+@keyframes bc-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+.voice-chip.bc-live { border-color: #ffb300; background: rgba(255, 179, 0, .18); }
 .voice-note { margin: 0; color: var(--ink-dim); font-size: .8rem; flex-basis: 100%; }
 
 /* ---------------------------------------------------------- round pause */
