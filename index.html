@@ -6,14 +6,14 @@
 <title>Azul — Tile Game</title>
 <meta name="description" content="Azul tile game — play locally with friends on one device, or online by sharing a room link.">
 <meta name="theme-color" content="#0b1220">
-<meta name="azul-build" content="79">
+<meta name="azul-build" content="80">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Azul">
 <link rel="apple-touch-icon" href="assets/logo.jpg">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="css/styles.css?v=79">
+<link rel="stylesheet" href="css/styles.css?v=80">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%232f6fd0'/><rect x='26' y='26' width='48' height='48' rx='8' transform='rotate(45 50 50)' fill='%23f5f1e6'/></svg>">
 </head>
 <body>
@@ -28,6 +28,7 @@
     <div id="home-chooser" class="card">
       <h2>How would you like to play?</h2>
       <button id="btn-mode-local" class="btn primary big mode-btn">🏠 Play Locally<span class="mode-sub">2–4 players · Pass &amp; play</span></button>
+      <button id="btn-mode-computer" class="btn primary big mode-btn">🤖 Vs Computer<span class="mode-sub">Play solo against 1–3 computer opponents</span></button>
       <button id="btn-mode-online" class="btn primary big mode-btn">🌐 Play Online<span class="mode-sub">Create a room and invite friends</span></button>
       <button id="btn-mode-hybrid" class="btn primary big mode-btn">👥 Play Local + Online<span class="mode-sub">Players with you + friends online</span></button>
       <button id="btn-how" class="btn subtle">How to Play</button>
@@ -79,7 +80,7 @@
         <h3>📱 In This App</h3>
         <ul>
           <li><strong>Controls:</strong> Tap a tile group to lift it, then tap a glowing pattern line — or the floor line — to set it down. Tap the group again to change your mind.</li>
-          <li><strong>Modes:</strong> Local is pass-and-play on one device. Online rooms seat friends anywhere through a shareable link, with voice chat built in.</li>
+          <li><strong>Modes:</strong> Local is pass-and-play on one device. Vs Computer seats 1–3 computer opponents (Easy, Medium or Hard) for solo play. Online rooms seat friends anywhere through a shareable link, with voice chat built in.</li>
           <li><strong>Sound:</strong> The speaker button toggles tile sounds and spoken announcements.</li>
         </ul>
         <p class="how-note">Rules adapted from the official Azul rulebook (Plan B Games / Next Move Games).</p>
@@ -117,6 +118,28 @@
       </div>
       <button type="button" id="btn-add-player" class="btn subtle">＋ Add Player</button>
       <button id="btn-local-start" class="btn primary big">Start Game</button>
+    </div>
+
+    <div id="setup-computer" class="card hidden">
+      <button type="button" class="btn subtle btn-back">← Back</button>
+      <h2>🤖 Vs Computer</h2>
+      <p class="card-sub">Playing alone? Face 1 to 3 computer opponents — full official rules, works offline.</p>
+      <label class="field-label" for="computer-name">Your name</label>
+      <input type="text" id="computer-name" maxlength="16" placeholder="Your name" autocomplete="off">
+      <p class="field-label">Computer opponents</p>
+      <div class="count-picker" id="computer-count" role="radiogroup" aria-label="Number of computer opponents">
+        <button type="button" data-count="1" class="active">1</button>
+        <button type="button" data-count="2">2</button>
+        <button type="button" data-count="3">3</button>
+      </div>
+      <p class="field-label">Difficulty</p>
+      <div class="count-picker" id="computer-difficulty" role="radiogroup" aria-label="Difficulty">
+        <button type="button" data-difficulty="easy">😊 Easy</button>
+        <button type="button" data-difficulty="medium" class="active">😐 Medium</button>
+        <button type="button" data-difficulty="hard">😈 Hard</button>
+      </div>
+      <p class="card-sub" id="computer-difficulty-note">Medium completes its rows and avoids floor penalties.</p>
+      <button id="btn-computer-start" class="btn primary big">Start Game</button>
     </div>
 
     <div class="card hidden" id="setup-online">
@@ -283,10 +306,11 @@
   </div>
 </div>
 
-<script src="js/engine.js?v=79"></script>
+<script src="js/engine.js?v=80"></script>
 <!-- js/config.js is an ES module; js/online.js imports it on demand. -->
-<script src="js/online.js?v=79"></script>
-<script src="js/voice.js?v=79"></script>
-<script src="js/app.js?v=79"></script>
+<script src="js/online.js?v=80"></script>
+<script src="js/voice.js?v=80"></script>
+<script src="js/bot.js?v=80"></script>
+<script src="js/app.js?v=80"></script>
 </body>
 </html>

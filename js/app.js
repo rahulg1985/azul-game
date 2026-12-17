@@ -147,7 +147,8 @@
 
   // -------------------------------------------------------------- session --
   // session = {
-  //   mode: 'local' | 'online',
+  //   mode: 'local' | 'online' | 'computer',
+  //   // computer only: humanIdx (seat 0), botCount, difficulty
   //   state: <engine state>,
   //   // online only:
   //   code, playerIdx, myName, unwatch,
@@ -183,6 +184,8 @@
   var celebrating = false;       // winner celebration overlay is showing
   var overviewOn = false;        // zoomed-out all-boards view (game screen)
   var roundOverlayTimer = null;
+  var botTimer = null;    // pending computer move (Vs Computer mode)
+  var botThinking = false; // a computer turn is being played out
 
   // ---------------------------------------------------------- sound & voice --
   var soundOn = true;
@@ -451,10 +454,12 @@
     var local = $('#setup-local');
     var online = $('#setup-online');
     var hybrid = $('#setup-hybrid');
+    var computer = $('#setup-computer');
     if (chooser) chooser.classList.toggle('hidden', !!which);
     if (local) local.classList.toggle('hidden', which !== 'local');
     if (online) online.classList.toggle('hidden', which !== 'online');
     if (hybrid) hybrid.classList.toggle('hidden', which !== 'hybrid');
+    if (computer) computer.classList.toggle('hidden', which !== 'computer');
     // While a setup form is open, hide the logo header entirely and put
     // the form at the very top — otherwise the phone keyboard pushes the
     // name fields around and they have to be scrolled into view by hand.
@@ -466,6 +471,7 @@
     $('#btn-mode-local').addEventListener('click', function () { showHomeSetup('local'); });
     $('#btn-mode-online').addEventListener('click', function () { showHomeSetup('online'); });
     $('#btn-mode-hybrid').addEventListener('click', function () { showHomeSetup('hybrid'); });
+    $('#btn-mode-computer').addEventListener('click', function () { showHomeSetup('computer'); });
     document.querySelectorAll('.btn-back').forEach(function (b) {
       b.addEventListener('click', function () { showHomeSetup(null); });
     });
@@ -510,6 +516,7 @@
     });
     $('#btn-create-hybrid').addEventListener('click', function () { enterFullscreen(); createHybridRoomFlow(this); });
 
+    wireComputerSetup();
     $('#btn-create-room').addEventListener('click', function () { enterFullscreen(); createRoomFlow(this); });
     $('#btn-join-room').addEventListener('click', function () { enterFullscreen(); joinRoomFlow(this); });
     $('#join-code').addEventListener('keydown', function (ev) {
@@ -549,6 +556,7 @@
   }
 
   function startLocalGame(names) {
+    cancelBotTurn();
     session = {
       mode: 'local',
       state: E.createGame(names, Math.floor(Math.random() * 0xffffffff))
@@ -557,6 +565,109 @@
     highlight = {};
     show('screen-game');
     renderGame();
+  }
+
+  // ------------------------------------------------------ vs computer ---
+  var computerCount = 1;
+  var computerDifficulty = 'medium';
+  var DIFFICULTY_NOTES = {
+    easy: 'Easy picks decent-looking tiles but often misses the best move.',
+    medium: 'Medium completes its rows and avoids floor penalties.',
+    hard: 'Hard also blocks you — it takes tiles you need and plans its wall.'
+  };
+
+  function wireComputerSetup() {
+    $('#computer-count').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('button[data-count]');
+      if (!btn) return;
+      computerCount = parseInt(btn.dataset.count, 10);
+      this.querySelectorAll('button').forEach(function (b) {
+        b.classList.toggle('active', b === btn);
+      });
+    });
+    $('#computer-difficulty').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('button[data-difficulty]');
+      if (!btn) return;
+      computerDifficulty = btn.dataset.difficulty;
+      this.querySelectorAll('button').forEach(function (b) {
+        b.classList.toggle('active', b === btn);
+      });
+      $('#computer-difficulty-note').textContent =
+        DIFFICULTY_NOTES[computerDifficulty];
+    });
+    $('#btn-computer-start').addEventListener('click', function () {
+      enterFullscreen();
+      var name = $('#computer-name').value.trim() || 'You';
+      rememberName(name);
+      startComputerGame(name, computerCount, computerDifficulty);
+    });
+  }
+
+  function startComputerGame(humanName, botCount, difficulty) {
+    cancelBotTurn();
+    var names = [humanName].concat(
+      window.AzulBot.BOT_NAMES.slice(0, botCount));
+    session = {
+      mode: 'computer',
+      humanIdx: 0,
+      botCount: botCount,
+      difficulty: difficulty,
+      state: E.createGame(names, Math.floor(Math.random() * 0xffffffff))
+    };
+    selection = null;
+    highlight = {};
+    lastTurnKey = null;
+    show('screen-game');
+    renderGame();
+    maybeBotTurn();
+  }
+
+  function isBotSeat(i) {
+    return !!(session && session.mode === 'computer' && i !== session.humanIdx);
+  }
+
+  function cancelBotTurn() {
+    if (botTimer) { clearTimeout(botTimer); botTimer = null; }
+    botThinking = false;
+  }
+
+  // If it is a computer seat's turn, play it out: a thinking pause
+  // (so the turn switch and announcement land first), the pick is
+  // shown selected, then the tiles fly like a human move. Chains
+  // through consecutive bot seats; stops for the round-end overlay,
+  // game end, or leaving the game.
+  function maybeBotTurn() {
+    if (!session || session.mode !== 'computer' || botThinking) return;
+    var s = session.state;
+    if (!s || s.phase !== 'draft' || !isBotSeat(s.currentPlayer)) return;
+    if (!$('#round-overlay').classList.contains('hidden')) return;
+    if ($('#screen-game').classList.contains('hidden')) return;
+    botThinking = true;
+    botTimer = setTimeout(function () {
+      botTimer = null;
+      if (!session || session.mode !== 'computer') { botThinking = false; return; }
+      var st = session.state;
+      if (!st || st.phase !== 'draft' || !isBotSeat(st.currentPlayer)) {
+        botThinking = false;
+        return;
+      }
+      if (!$('#round-overlay').classList.contains('hidden')) {
+        botThinking = false;
+        return; // dismissRoundOverlay re-arms the bot
+      }
+      var move = window.AzulBot.chooseMove(
+        st, st.currentPlayer, session.difficulty);
+      if (!move) { botThinking = false; return; }
+      selection = { source: move.source, color: move.color };
+      playPickup();
+      renderGame();
+      botTimer = setTimeout(function () {
+        botTimer = null;
+        botThinking = false;
+        if (!session || session.mode !== 'computer' || !selection) return;
+        flyAndMove(move.dest, null);
+      }, 750);
+    }, 1900);
   }
 
   // -------------------------------------------------------- online flows ---
@@ -937,6 +1048,9 @@
   function canInteract() {
     if (!session || !session.state || session.state.phase !== 'draft') return false;
     if (session.mode === 'local') return true;
+    if (session.mode === 'computer') {
+      return session.state.currentPlayer === session.humanIdx && !botThinking;
+    }
     return ownsSeat(session.state.currentPlayer);
   }
 
@@ -1055,13 +1169,19 @@
     } else if (session.mode === 'online') {
       main = 'Round ' + s.round + ' — your turn!';
       sub = 'Draft tiles from a factory or the center, then place them on a line.';
+    } else if (session.mode === 'computer' && isBotSeat(s.currentPlayer)) {
+      main = 'Round ' + s.round + ' — 🤖 ' + cur.name + '’s turn';
+      sub = 'Computer is thinking…';
+    } else if (session.mode === 'computer') {
+      main = 'Round ' + s.round + ' — your turn!';
+      sub = 'Draft tiles from a factory or the center, then place them on a line.';
     } else {
       main = 'Round ' + s.round + ' — ' + cur.name + '’s turn';
       sub = 'Pass the device to ' + cur.name + ' — draft tiles from a factory or the center.';
     }
     var chips = s.players.map(function (p, i) {
       return '<span class="score-chip' + (i === s.currentPlayer && s.phase === 'draft' ? ' active' : '') + '">' +
-        esc(p.name) + ': ' + p.score + '</span>';
+        (isBotSeat(i) ? '🤖 ' : '') + esc(p.name) + ': ' + p.score + '</span>';
     }).join('');
     $('#turn-banner').innerHTML =
       '<div class="turn-main">' + esc(main) + '</div>' +
@@ -1087,7 +1207,11 @@
 
     // --- hint ---
     var hint = '';
-    if (selection) {
+    if (session.mode === 'computer' && isBotSeat(s.currentPlayer)) {
+      hint = selection
+        ? '🤖 ' + cur.name + ' picked ' + selection.color + ' tiles…'
+        : '🤖 ' + cur.name + ' is choosing tiles…';
+    } else if (selection) {
       // Next step only — what was picked is already obvious on screen.
       hint = 'Tap highlighted row to place the tile.';
     } else if (canInteract()) {
@@ -1322,7 +1446,11 @@
     }
 
     var youTag = '';
-    if (session.mode === 'online' && ownsSeat(pi)) {
+    if (session.mode === 'computer') {
+      youTag = pi === session.humanIdx
+        ? ' <span class="you">(you)</span>'
+        : ' <span class="you">🤖 computer</span>';
+    } else if (session.mode === 'online' && ownsSeat(pi)) {
       youTag = pi === session.playerIdx
         ? ' <span class="you">(you)</span>'
         : ' <span class="you">(this device)</span>';
@@ -1371,6 +1499,9 @@
     $('#screen-game').addEventListener('click', function (ev) {
       if (!session || !session.state) return;
       if (flying) return; // tiles are mid-flight; ignore game taps
+      if (session.mode === 'computer' && isBotSeat(session.state.currentPlayer)) {
+        return; // computer is playing its turn
+      }
 
       var group = ev.target.closest('.tile-group');
       if (group && !group.disabled) {
@@ -1440,6 +1571,7 @@
     setSound(soundOn);
 
     $('#btn-quit-game').addEventListener('click', function () {
+      cancelBotTurn();
       if (speakTimer) clearTimeout(speakTimer);
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
       if (session && session.mode === 'online') {
@@ -1693,7 +1825,7 @@
     var s = session.state;
     var move = { source: selection.source, color: selection.color, dest: dest };
 
-    if (session.mode === 'local') {
+    if (session.mode === 'local' || session.mode === 'computer') {
       var prevRound = s.round;
       try {
         E.applyDraft(s, s.currentPlayer, move);
@@ -1747,6 +1879,7 @@
       highlight = {};
     }
     renderGame();
+    maybeBotTurn();
   }
 
   // --------------------------------------------------------------- voice --
@@ -2026,6 +2159,7 @@
 
   function dismissRoundOverlay() {
     if (roundOverlayTimer) { clearTimeout(roundOverlayTimer); roundOverlayTimer = null; }
+    setTimeout(maybeBotTurn, 350);
     var ov = $('#round-overlay');
     if (ov) ov.classList.add('hidden');
     if ('speechSynthesis' in window) {
@@ -2265,7 +2399,10 @@
     $('#btn-play-again').addEventListener('click', function () {
       enterFullscreen();
       if (!session) return;
-      if (session.mode === 'local') {
+      if (session.mode === 'computer') {
+        startComputerGame(session.state.players[session.humanIdx].name,
+          session.botCount, session.difficulty);
+      } else if (session.mode === 'local') {
         var names = session.state.players.map(function (p) { return p.name; });
         startLocalGame(names);
       } else {
@@ -2285,6 +2422,7 @@
   }
 
   function goHome() {
+    cancelBotTurn();
     voiceLockCut = false;
     if (window.AzulVoice) window.AzulVoice.leave();
     dismissRoundOverlay();
@@ -2296,6 +2434,10 @@
     $('#home-chooser').classList.remove('hidden');
     $('#setup-local').classList.add('hidden');
     $('#setup-online').classList.add('hidden');
+    var setupHybrid = $('#setup-hybrid');
+    if (setupHybrid) setupHybrid.classList.add('hidden');
+    var setupComputer = $('#setup-computer');
+    if (setupComputer) setupComputer.classList.add('hidden');
     show('screen-home');
   }
 
@@ -2342,7 +2484,11 @@
     // Prefill the remembered name.
     try {
       var savedName = window.localStorage.getItem('azul-my-name');
-      if (savedName) $('#online-name').value = savedName;
+      if (savedName) {
+        $('#online-name').value = savedName;
+        var computerName = $('#computer-name');
+        if (computerName) computerName.value = savedName;
+      }
     } catch (e) { /* ignore */ }
 
     // Invite link? Jump straight to the join flow for that room.
